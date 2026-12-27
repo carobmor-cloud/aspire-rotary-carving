@@ -6,7 +6,7 @@ Tested on simulated cuts only so far. Simulate every job, and run it in the air 
 
 ## Install
 
-1. Click **Code > Download ZIP** and unzip it.
+1. Download `Indexed_3plus1_STL.zip` from the [latest release](https://github.com/carobmor-cloud/aspire-rotary-carving/releases/latest) and unzip it.
 2. Copy the folder `Indexed_3plus1_STL` into `C:\Users\Public\Documents\Vectric Files\Gadgets\Aspire V12.5\`.
 3. Restart Aspire and open it from the **Gadgets** menu.
 
