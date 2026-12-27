@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rotary carving</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;color:#20262d;font:14px/1.4 "Segoe UI",Arial,sans-serif;background:#e9ebee}
+body{display:flex}#side{width:372px;flex:none;height:100%;display:flex;flex-direction:column;background:#fff;border-right:1px solid #cfd4da}
+#form{flex:1;overflow-y:auto;padding:14px 16px}h1{font-size:17px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center}h1 button{font-weight:400}.ver{font-size:12px;font-weight:400;color:#59636e;margin-left:6px}h2{font-size:14px;margin:18px 0 6px;padding-top:12px;border-top:1px solid #e2e5e9}
+.f{display:flex;align-items:center;gap:8px;margin:5px 0;min-height:28px}.f>label:first-child,.f>span:first-child{flex:1}.f .u{width:50px;color:#59636e;font-size:12px}
+input[type=number],input[type=text],select{font:inherit;padding:3px 6px;border:1px solid #aeb6bf;border-radius:4px;background:#fff}input[type=number]{width:84px;text-align:right}
+input.bad{border-color:#a11616;background:#fdf1f1}.w{width:158px}.note{color:#59636e;font-size:12px;margin:2px 0 6px}
+button{font:inherit;padding:6px 14px;border:1px solid #9aa4af;border-radius:5px;background:#f6f7f8;cursor:pointer}button:hover:enabled{background:#e7eaed}button:disabled{opacity:.5;cursor:default}
+button.main{background:#23405e;border-color:#23405e;color:#fff;font-weight:600;padding:9px 14px;flex:1}button.main:hover:enabled{background:#1a3048}
+button.on{background:#23405e;border-color:#23405e;color:#fff}:focus-visible{outline:2px solid #3f7fbf;outline-offset:1px}
+#drop{border:2px dashed #9aa4af;border-radius:6px;padding:16px;text-align:center}#drop.over{border-color:#23405e;background:#eef3f8}
+#act{padding:12px 16px;border-top:1px solid #cfd4da}#act .row{flex-wrap:nowrap}#err{color:#a11616;font-size:13px;margin-bottom:8px}#err:empty{display:none}
+details summary{cursor:pointer;font-weight:600;margin-top:16px;padding-top:12px;border-top:1px solid #e2e5e9}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}#top{padding:10px 16px;display:flex;gap:20px;align-items:baseline;min-height:42px}#now{font-weight:600}#size{color:#59636e}
+#view{flex:1;min-height:0;position:relative}canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;text-align:center;padding:30px;pointer-events:none}
+#hint{position:absolute;left:16px;bottom:8px;color:#59636e;font-size:12px;pointer-events:none}
+#play-bar{padding:10px 16px 12px;background:#fff;border-top:1px solid #cfd4da;max-height:46%;overflow-y:auto}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#time{flex:1;min-width:140px}
+#ops{margin-top:8px;gap:6px}#ops button{padding:3px 9px;font-size:12px}#clock{font-variant-numeric:tabular-nums}
+#sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 20px;margin-top:10px;font-size:13px}#sum b{display:block}
+#warn{color:#a11616;margin:10px 0 0;padding-left:18px;font-size:13px}#warn:empty{display:none}#ok{font-size:13px;margin-top:8px}[hidden]{display:none!important}
+@media(max-width:820px){body{flex-direction:column;height:auto}#side{width:100%;height:auto}#main{height:90vh}}
+#src{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}#gal{position:fixed;inset:0;background:rgba(18,26,34,.55);z-index:20;display:flex;align-items:center;justify-content:center;padding:20px}
+#gal>div{background:#fff;border-radius:10px;width:min(1040px,100%);max-height:100%;display:flex;flex-direction:column}#gal header{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e2e5e9}#gal header b{font-size:16px}
+#cards{overflow-y:auto;padding:14px 18px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}#cards button{padding:8px 10px 9px;text-align:left;background:#fbfbfc;border-color:#d5dae0}#cards button:hover{background:#eef3f8;border-color:#23405e}#cards svg{width:100%;height:74px;display:block;margin-bottom:4px}#cards small{color:#59636e}
+#prof{height:218px;background:#fff;border-top:1px solid #cfd4da;display:flex;flex-direction:column}#prof .row{padding:7px 14px;gap:8px;font-size:13px}#prof .row input{width:78px}#pwrap{flex:1;position:relative;min-height:0}#pc{position:absolute;inset:0;width:100%;height:100%;cursor:default}
+.cut{border:1px solid #d5dae0;border-radius:6px;padding:4px 10px 6px;margin:6px 0}.cut .f{margin:3px 0}button.sm{padding:3px 10px;font-size:13px}
+</style></head><body>
+<div id="side"><div id="form">
+<h1><span>Rotary Carving <span class="ver">Version 3.1.0</span></span><button id="hide" hidden>Close</button></h1>
+<div id="drop"><div id="src"><button id="pick">Choose STL file</button><button id="shapes">Choose a shape</button></div><div class="note" id="fname" style="margin-top:8px">or drop an STL here</div></div><div class="f"><button class="sm" id="popen">Open project</button><button class="sm" id="psave" disabled>Save project</button></div><input type="file" id="file" accept=".stl,.rotary,.json" hidden>
+<div class="f"><span>Work in</span><select id="units"><option value="mm">mm</option><option value="inch">inches</option></select></div>
+
+<h2>Method</h2>
+<div class="f"><label for="Roughmethod">Roughing</label><select id="Roughmethod" style="width:205px"></select></div>
+<div class="f"><label for="Finishmethod">Finishing</label><select id="Finishmethod" style="width:205px"></select></div>
+<div class="f" id="Cleanmrow"><label for="Cleanmethod">Clean-up</label><select id="Cleanmethod" style="width:205px"><option value="same">Same as finishing</option><option value="side">3+1, side by side</option></select></div>
+<div class="note" id="mnote"></div>
+
+<div id="shapebox" hidden><h2>Shape</h2>
+<div class="f"><label for="shl">Length</label><input type="number" id="shl" data-len value="300" step="any"><span class="u"></span></div>
+<div class="f"><label for="shd">Largest diameter</label><input type="number" id="shd" data-len value="50" step="any"><span class="u"></span></div>
+<div id="cuts"></div><div class="f"><button class="sm" id="addcut">Add flats, flutes or a twist</button><button class="sm" id="shflip">Swap ends</button></div></div>
+<h2>Model</h2>
+<div class="f"><label for="stlu">STL file is in</label><select id="stlu"><option value="1">mm</option><option value="25.4">inches</option></select></div>
+<div class="f"><label for="scale">Scale</label><input type="number" id="scale" value="100" step="any"><span class="u">%</span></div>
+<div class="f"><label for="axis">Lies along the rotary</label><select id="axis"><option value="0">Model X</option><option value="1">Model Y</option><option value="2">Model Z</option></select></div>
+<div class="f"><label><input type="checkbox" id="flip"> Swap the two ends</label></div>
+<div class="f"><label for="roll">Turn about the axis</label><input type="number" id="roll" value="0" step="any"><span class="u">deg</span></div>
+<div class="f"><label for="on">On the axis</label><select id="on" class="w"><option value="c">Middle of the model</option><option value="s">Middle of its start end</option><option value="e">Middle of its far end</option><option value="o">The file's own origin</option></select></div>
+<div class="f"><label for="dv">Shift sideways</label><input type="number" id="dv" data-len value="0" step="any"><span class="u"></span></div>
+<div class="f"><label for="dw">Shift up</label><input type="number" id="dw" data-len value="0" step="any"><span class="u"></span></div>
+
+<h2>Stock</h2>
+<div class="f"><label for="shape">Shape</label><select id="shape"><option value="round">Round</option><option value="square">Square</option></select></div>
+<div class="f"><label for="ssize" id="sl">Diameter</label><input type="number" id="ssize" data-len value="50" step="any"><span class="u"></span></div>
+<div class="f"><label for="slen">Usable length from zero</label><input type="number" id="slen" data-len value="150" step="any"><span class="u"></span></div>
+<div class="f"><label for="offset">Model starts at</label><input type="number" id="offset" data-len value="15" step="any"><span class="u"></span></div>
+<div class="f"><label for="sup0">Post diameter, start end</label><input type="number" id="sup0" data-len value="10" step="any"><span class="u"></span></div>
+<div class="f"><label for="sup1">Post diameter, far end</label><input type="number" id="sup1" data-len value="10" step="any"><span class="u"></span></div>
+<div class="note">The start end is at zero. Enter 0 for no post at that end.</div>
+<div class="f"><span></span><button class="sm" id="fitm">Scale model to stock</button><button class="sm" id="fit">Fit stock to model</button></div>
+
+<div id="sides"><h2>Sides</h2>
+<div class="f"><label for="preset">Number of sides</label><select id="preset"><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option><option value="0">Custom</option></select></div>
+<div class="f"><label for="angles">Angles</label><input type="text" class="w" id="angles" value="0, 90, 180, 270"><span class="u">deg</span></div></div>
+<div class="f"><label for="past">Cut past centre</label><input type="number" id="past" data-len value="1.5" step="any"><span class="u"></span></div>
+
+<h2>Quality</h2>
+<div class="f"><label for="quality">Resolution</label><select id="quality" class="w"><option value="1">Standard, fastest</option><option value="2" selected>High</option><option value="3">Very high, slower</option></select></div>
+<div class="note">Sharper edges and 3D view. For a smoother surface, lower the finishing stepover.</div>
+<div id="tools"></div>
+<h2>After finishing</h2><div class="f"><label><input type="checkbox" id="Parton"> Thin the posts, ready to cut off</label></div>
+<div class="f"><label for="partd">Thin them to</label><input type="number" id="partd" data-len value="6" step="any"><span class="u"></span></div>
+<div class="note">Uses the roughing tool, last. Far end first. Stop the machine before you saw or twist the part off.</div>
+<div class="f"><label for="leave">Leave for finishing</label><input type="number" id="leave" data-len value="0.5" step="any"><span class="u"></span></div>
+
+<details open><summary>Machine</summary>
+<div class="f"><label for="post">G-code style</label><select id="post" class="w"><option value="tc">Sienci tool changer</option><option value="vortex">Sienci Vortex, Grbl</option></select></div>
+<div class="note" id="postnote"></div>
+<div class="f"><label for="along">Rotary lies along</label><select id="along"><option>X</option><option>Y</option></select></div>
+<div class="f"><label for="letter">Rotary axis letter</label><select id="letter"><option>A</option><option>B</option></select></div>
+<div class="f"><label><input type="checkbox" id="reverse"> Reverse rotation</label></div>
+<div class="f"><label for="zz">Z zero</label><select id="zz"><option value="c">Rotation centre</option><option value="s">Stock surface at 0&deg;</option></select></div>
+<div class="f"><label for="gap">Safe gap above stock</label><input type="number" id="gap" data-len value="5" step="any"><span class="u"></span></div>
+<div class="f"><label for="amax">Rotary top speed</label><input type="number" id="amax" value="4000" step="any"><span class="u">deg/min</span></div>
+<div class="f"><label for="split">Files</label><select id="split" class="w"><option value="1">One file with M6</option><option value="2">One per tool</option><option value="3">One per tool and side</option></select></div>
+<div class="note" style="margin-top:12px"><b>Room round the rotary</b>, for the clearance check. Measure your own.</div>
+<div class="f"><label for="hold">Tool holder / nut diameter</label><input type="number" id="hold" data-len value="35" step="any"><span class="u"></span></div>
+<div class="f"><label for="chd">Chuck diameter</label><input type="number" id="chd" data-len value="80" step="any"><span class="u"></span></div>
+<div class="f"><label for="chg">Zero is in front of the chuck by</label><input type="number" id="chg" data-len value="5" step="any"><span class="u"></span></div>
+<div class="f"><label for="tld">Tailstock diameter</label><input type="number" id="tld" data-len value="30" step="any"><span class="u"></span></div>
+</details>
+</div>
+<div id="act"><div id="err" role="alert"></div><div class="row"><button class="main" id="calc" disabled>Calculate</button><button class="main" id="save" hidden>Save G-code</button></div><div class="row" style="margin-top:8px"><button class="main" id="load" hidden>Load into ncSender</button></div></div></div>
+
+<div id="main"><div id="top"><span id="now"></span><span id="size"></span></div>
+<div id="view"><canvas id="c"></canvas><div id="busy">Choose an STL file or a shape to begin.</div><div id="hint">Drag to turn, right-drag to move, wheel to zoom</div></div>
+<div id="prof" hidden><div class="row"><b>Outline</b><span id="ptxt">Drag a point. Double-click the line to add one.</span><span id="pf" class="row" style="padding:0"><label>From start <input type="number" id="px" step="any"></label><label>Diameter <input type="number" id="pd" step="any"></label><button class="sm" id="psharp">Sharp corner</button><button class="sm" id="pdel">Remove</button></span><button class="sm" id="pundo" disabled style="margin-left:auto">Undo</button></div><div id="pwrap"><canvas id="pc"></canvas></div></div>
+<div id="play-bar" hidden><div class="row"><button id="play">Play</button><input id="time" type="range" min="0" max="1000" step="0.1" value="1000" aria-label="Position in the job"><span id="clock"></span>
+<select id="speed" aria-label="Playback speed"><option value="180">Slow</option><option value="60" selected>Normal</option><option value="20">Fast</option></select>
+<button id="toolb" class="on">Tool</button><button id="turn" class="on">Turn part</button></div>
+<div class="row" id="ops"></div><ul id="warn"></ul><div id="ok"></div><div id="sum"></div></div></div>
+
+<div id="gal" hidden><div role="dialog" aria-label="Choose a shape"><header><b>Choose a shape</b><button id="galx">Close</button></header><div id="cards"></div></div></div>
+<script id="core">
+/*CORE*/
+</script>
+<script>
+const ASPIRE = /*TOOLS*/null;
+let shape = null; const $ = id => document.getElementById(id), IN = 25.4;
+let unit = 'mm', tris = null, stlName = '', model = null, result = null, J = null, worker = null, loadId = 0;
+const say = t => { $('busy').textContent = t; $('busy').hidden = !t; };
+const k = () => unit === 'inch' ? IN : 1;
+const show = mm => +(mm/k()).toFixed(unit === 'inch' ? 4 : 3), len = mm => (mm/k()).toFixed(unit === 'inch' ? 2 : 1)+(unit === 'inch' ? ' in' : ' mm');
+
+// ------------------------------------------------------------------- tools
+for (const q of ['Roughmethod','Finishmethod']) $(q).innerHTML = '<option value="side">3+1, side by side</option><option value="lines">Continuous, along part</option><option value="spiral">Continuous, spiral</option>';
+const STAGES = ['Rough','Finish','Clean'], TITLE = { Rough: 'Roughing', Finish: 'Finishing', Clean: 'Clean-up' };
+const meth = s => { const m = get(s+'method'); return s === 'Clean' ? (m === 'same' ? meth('Finish') : '') : m === 'side' ? '' : m; }, planar = () => STAGES.some(s => get(s+'on') && !meth(s)), round = () => STAGES.some(s => get(s+'on') && meth(s));
+const KINDS = { flat: 'End mill', ball: 'Ball nose', bull: 'End mill, rounded corners', taper: 'Tapered ball nose' };
+const DEFAULTS = {
+  Rough: { on: true, name: '6 mm end mill', kind: 'flat', dia: 6, tip: 0.5, angle: 4, stepover: 2.4, stepdown: 3, feed: 2000, plunge: 600, rpm: 18000, number: 1 },
+  Finish: { on: true, name: '3 mm ball nose', kind: 'ball', dia: 3, tip: 0.5, angle: 4, stepover: 0.4, stepdown: 1, feed: 2000, plunge: 600, rpm: 18000, number: 2 },
+  Clean: { on: false, name: '1.5 mm ball nose', kind: 'ball', dia: 1.5, tip: 0.5, angle: 4, stepover: 0.2, stepdown: 1, feed: 1200, plunge: 400, rpm: 18000, number: 3 } };
+const F = [['dia','Diameter',1],['tip','Tip or corner radius',1],['angle','Taper per side',0,'deg'],['stepover','Stepover',1],['stepdown','Pass depth',1],['feed','Feed',2],['plunge','Plunge',2],['rpm','Spindle speed',0,'rpm'],['number','Tool number',0,''],['stick','Stickout from holder',1]];
+$('tools').innerHTML = Object.keys(DEFAULTS).map(s => `<h2>${TITLE[s]} tool</h2><div class="f"><label><input type="checkbox" id="${s}on" checked> ${s === 'Clean' ? 'Clean up what finishing could not reach' : 'Use a '+TITLE[s].toLowerCase()+' tool'}</label></div><div id="${s}body">
+<div class="f" id="${s}librow" hidden><label for="${s}lib">Tool Library</label><select id="${s}lib" class="w"></select><span class="u"></span></div>
+<div class="f"><label for="${s}name">Name</label><input type="text" class="w" id="${s}name"><span class="u"></span></div>
+<div class="f"><label for="${s}kind">Type</label><select id="${s}kind" class="w">${Object.entries(KINDS).map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select><span class="u"></span></div>` +
+F.map(([f, t, d, u]) => `<div class="f" id="${s}${f}row"><label for="${s}${f}">${t}</label><input type="number" step="any" id="${s}${f}" ${d ? 'data-len' : ''} ${d === 2 ? 'data-rate' : ''}><span class="u">${u||''}</span></div>`).join('')+'</div>').join('');
+function kindRows() { $('sides').hidden = !planar();
+  $('mnote').textContent = !round() ? 'The part turns to each side, stops, and is cut like a flat job.' : !planar() ? 'The tool stays over the axis while the part turns. Good for long, roundish parts. Undercuts are left solid.' : 'Both: one tool cuts with the part turning, the other side by side.';
+  $('postnote').textContent = $('post').value === 'tc' ? 'As your Sienci Labs TC (grblHAL) post: M6 tool changes, M8 and M9.' : 'As your Vortex A-axis post: M6 tool changes, no M8 or M9.'; for (const s in DEFAULTS) { const v = $(s+'kind').value; $(s+'tiprow').hidden = v === 'flat' || v === 'ball'; $(s+'anglerow').hidden = v !== 'taper'; $(s+'stepdownrow').hidden = s === 'Finish' || (s === 'Clean' && !!meth('Clean')); $(s+'body').hidden = !get(s+'on'); }
+  $('Cleanmrow').hidden = !get('Cleanon'); $('shapebox').hidden = !shape; for (const q of ['stlu','axis','scale','flip']) $(q).closest('.f').hidden = !!shape; }
+
+// ---------------------------------------------------------------- settings
+const LEN = [...document.querySelectorAll('[data-len]')], IDS = ['on','hold','chd','chg','tld','Parton','partd','Cleanmethod','stlu','scale','axis','flip','roll','dv','dw','shape','ssize','slen','offset','sup0','sup1','preset','angles','past','leave','along','letter','reverse','zz','gap','amax','Roughmethod','Finishmethod','split','post','quality',
+  ...Object.keys(DEFAULTS).flatMap(s => ['on','name','kind',...F.map(f => f[0])].map(f => s+f))];
+const get = id => { const e = $(id); return e.type === 'checkbox' ? e.checked : e.type === 'number' ? (e.value.trim() === '' ? NaN : +e.value*(e.hasAttribute('data-len') ? k() : 1)) : e.value; };
+const put = (id, v) => { const e = $(id); if (e.type === 'checkbox') e.checked = !!v; else if (e.hasAttribute('data-len')) { e.value = show(v); } else e.value = v; };
+function setUnit(u) { const v = LEN.map(e => get(e.id)); unit = u; $('units').value = u; LEN.forEach((e, i) => { if (isFinite(v[i])) e.value = show(v[i]);
+  const s = e.parentElement.querySelector('.u'); if (s) s.textContent = (u === 'inch' ? 'in' : 'mm')+(e.hasAttribute('data-rate') ? '/min' : ''); }); info(); }
+const KEY = 'indexed3plus1';
+function store() { try { const o = { unit }; for (const i of IDS) o[i] = get(i); localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+for (const s in DEFAULTS) for (const f in DEFAULTS[s]) put(s+f, DEFAULTS[s][f]);
+setUnit('mm');
+if ((navigator.hardwareConcurrency||4) <= 4) put('quality', '1');
+try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { if (o.sup > 0 && o.sup0 === undefined) o.sup0 = o.sup1 = o.sup; setUnit(o.unit || 'mm'); for (const i of IDS) if (o[i] !== undefined && o[i] !== null) put(i, o[i]); } } catch (e) {}
+if (ASPIRE) { setUnit(ASPIRE.unit); if (ASPIRE.amax > 0) put('amax', ASPIRE.amax); for (const [s, t] of Object.entries(ASPIRE.tools||{})) { for (const f in t) put(s+f, t[f]); put(s+'on', true); }
+  if (ASPIRE.tools && ASPIRE.tools.Rough && ASPIRE.tools.Finish && ASPIRE.tools.Rough.number === ASPIRE.tools.Finish.number && ASPIRE.tools.Rough.name !== ASPIRE.tools.Finish.name) put('Finishnumber', ASPIRE.tools.Rough.number+1); }
+const LIBRARY = ASPIRE && ASPIRE.library || [];
+for (const s in DEFAULTS) if (LIBRARY.length) {
+  $(s+'librow').hidden = false; $(s+'lib').replaceChildren(new Option('Choose...', ''), ...LIBRARY.map((t, i) => new Option('T'+t.number+' '+t.name, i)));
+  $(s+'lib').onchange = e => { const t = LIBRARY[e.target.value]; if (!t) return;
+    for (const f of ['name','kind','dia','number']) put(s+f, t[f]); $(s+'stick').value = ''; if (t.stick > 0) put(s+'stick', t.stick); $(s+'tip').value = ''; if (t.tip > 0) put(s+'tip', t.tip); $(s+'angle').value = t.angle > 0 ? t.angle : '';
+    put(s+'stepover', t.kind === 'flat' || t.kind === 'bull' ? t.dia*(s === 'Rough' ? 0.4 : 0.15) : t.kind === 'taper' ? (t.tip||1)*0.25 : t.dia*(s === 'Rough' ? 0.25 : 0.1)); };
+}
+if (ASPIRE && ASPIRE.app === 'ncsender' && !ASPIRE.tab) { $('hide').hidden = false; $('hide').onclick = () => parent.postMessage({ type: 'rotary-carving-hide' }, '*'); }
+kindRows();
+
+function readTool(s) {
+  const t = {}; for (const f of ['name','kind',...F.map(q => q[0])]) t[f] = get(s+f);
+  const title = TITLE[s], need = ['dia','stepover','feed','plunge','rpm','number', ...(s === 'Rough' || (s === 'Clean' && !meth(s)) ? ['stepdown'] : []), ...(t.kind === 'bull' || t.kind === 'taper' ? ['tip'] : []), ...(t.kind === 'taper' ? ['angle'] : [])];
+  for (const f of need) if (!(t[f] > 0)) throw [title+' tool: enter a value above zero for "'+F.find(q => q[0] === f)[1]+'".', s+f];
+  if (t.stepover > t.dia) throw [title+' tool: the stepover is larger than the tool.', s+'stepover'];
+  if (t.stepover < 0.03) throw [title+' tool: the stepover is too fine. Use at least 0.03 mm (0.0012 in).', s+'stepover'];
+  if (t.kind !== 'flat' && t.kind !== 'ball' && t.tip > t.dia/2) throw [title+' tool: the tip radius is larger than half the diameter.', s+'tip'];
+  if (t.kind === 'taper' && t.angle >= 45) throw [title+' tool: the taper per side must be below 45 degrees.', s+'angle'];
+  const R = t.dia/2, c = t.kind === 'flat' ? 0 : t.kind === 'ball' ? R : t.tip;
+  return { method: meth(s), stepover: t.stepover, stepdown: t.stepdown, leave: s === 'Rough' && get('Finishon') ? get('leave') : 0,
+    tool: { number: Math.round(t.number), name: t.name || KINDS[t.kind], radius: R, corner: c, flat: t.kind === 'bull' ? R-c : t.kind === 'flat' ? R : 0, taper: t.kind === 'taper' ? t.angle*Math.PI/180 : 0, feed: t.feed, plunge: t.plunge, rpm: t.rpm, stickout: t.stick > 0 ? t.stick : 0 } };
+}
+function readAngles() {
+  const a = $('angles').value.split(/[\s,;]+/).filter(Boolean).map(Number);
+  if (!a.length || a.some(x => !isFinite(x))) throw ['Angles must be numbers separated by commas.', 'angles'];
+  if (new Set(a.map(x => (((x%360)+360)%360).toFixed(3))).size < a.length) throw ['The same angle is listed twice.', 'angles'];
+  if (a.length > 12) throw ['Use 12 sides at most.', 'angles']; return a;
+}
+const readStock = () => { const s = { shape: get('shape'), size: get('ssize'), length: get('slen') };
+  if (!(s.size > 0)) throw ['Enter the stock size.', 'ssize']; if (!(s.length > 0)) throw ['Enter the stock length.', 'slen']; return s; };
+function place() {
+  for (const f of ['roll','dv','dw','offset']) if (!isFinite(get(f))) throw ['Fill in this value.', f];
+  if (!(get('scale') > 0)) throw ['The scale must be above zero.', 'scale'];
+  return CORE.placeModel(tris, { axis: +get('axis'), flip: get('flip'), roll: get('roll'), scale: get('scale')/100*+get('stlu'), centre: get('on') !== 'o', ...axisShift(), offset: get('offset') });
+}
+// sideways shift that puts the wanted spot on the axis
+function axisShift() {
+  const w = get('on'), out = { dv: get('dv'), dw: get('dw') }; if (w !== 's' && w !== 'e') return out;
+  const o = { axis: +get('axis'), flip: get('flip'), roll: get('roll'), scale: get('scale')/100*+get('stlu'), centre: true, offset: 0 }, m = CORE.placeModel(tris, o), p = m.p, d = Math.max(0.5, (m.u1-m.u0)*0.01), b = [1/0, 1/0, -1/0, -1/0];
+  for (let i = 0; i < p.length; i += 3) if (w === 's' ? p[i] <= m.u0+d : p[i] >= m.u1-d) { b[0] = Math.min(b[0], p[i+1]); b[1] = Math.min(b[1], p[i+2]); b[2] = Math.max(b[2], p[i+1]); b[3] = Math.max(b[3], p[i+2]); }
+  if (b[0] < 1/0) { out.dv -= (b[0]+b[2])/2; out.dw -= (b[1]+b[3])/2; } return out;
+}
+function complain(e) {
+  document.querySelectorAll('.bad').forEach(x => x.classList.remove('bad'));
+  if (!e) { $('err').textContent = ''; return; }
+  if (Array.isArray(e)) { $('err').textContent = e[0]; $(e[1]).classList.add('bad'); } else $('err').textContent = e.message || String(e);
+}
+function info() {
+  if (!model) return; const m = model;
+  $('size').textContent = 'Model '+len(m.u1-m.u0)+' long, '+len(m.dv)+' x '+len(m.dw)+'. Needs round stock of '+len(2*m.radius)+' or more.';
+}
+
+// ------------------------------------------------- 3D view (height map per side)
+const cv = $('c'), gl = cv.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
+/*SHADER*/
+let prog, U = {}, tex, texP, S = null, pose = null, lost = false;       // S = what is on show
+function setupGL() {
+  const sh = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(q)); return q; };
+  floatTex = !!gl.getExtension('OES_texture_float_linear'); maxTex = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}'));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog); gl.bindVertexArray(gl.createVertexArray());
+  for (let i = 0, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS); i < n; i++) { const nm = gl.getActiveUniform(prog, i).name; U[nm.replace('[0]', '')] = gl.getUniformLocation(prog, nm); }
+}
+const FULL = 1000, Q = () => ({ 1: { cut: 0.2, view: 0.25, tol: 0.005 }, 2: { cut: 0.1, view: 0.12, tol: 0.003 }, 3: { cut: 0.05, view: 0.07, tol: 0.002 } })[get('quality')] || { cut: 0.1, view: 0.12, tol: 0.003 };
+let floatTex = false, maxTex = 2048;
+function scene(stock, degs, minCell, polar = []) {              // new grid and texture for this stock and these sides
+  const swing = CORE.swingOf(stock), vext = swing+1, cell = Math.max(minCell, stock.length/(maxTex-2), 2*vext/(maxTex-2), Math.sqrt(stock.length*2*vext*degs.length/2.4e7), polar.length ? stock.length*1440*polar.length/2.4e7 : 0);
+  const s = { stock, swing, vext, cell, len: stock.length, NU: Math.ceil(stock.length/cell)+1, NV: Math.ceil(2*vext/cell)+1, layers: [...degs.map((d, i) => ({ deg: d, th: d*Math.PI/180, i })), ...polar.map((q, i) => ({ ...q, polar: true, i }))], flat: degs.length, round: polar.length, rows: 1440, ghost: false };
+  if (!gl || lost) return s;
+  if (tex) gl.deleteTexture(tex); if (texP) gl.deleteTexture(texP);
+  gl.activeTexture(gl.TEXTURE1); texP = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, texP); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, floatTex ? gl.R32F : gl.R16F, polar.length ? s.NU : 1, polar.length ? s.rows : 1, Math.max(1, polar.length));
+  for (const [a, b] of [['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR'],['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','REPEAT']]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl['TEXTURE_'+a], gl[b]);
+  gl.activeTexture(gl.TEXTURE0);
+  tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, floatTex ? gl.R32F : gl.R16F, s.NU, s.NV, Math.max(1, degs.length));
+  for (const [a, b] of [['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR'],['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE']]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl['TEXTURE_'+a], gl[b]);
+  return s;
+}
+const upload = (i, data) => { if (!gl || lost) return; const l = S.layers[i]; gl.activeTexture(l.polar ? gl.TEXTURE1 : gl.TEXTURE0); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, l.i, S.NU, l.polar ? S.rows : S.NV, 1, gl.RED, gl.FLOAT, data); };
+const cam = { yaw: -0.5, pitch: 0.5, zoom: 0, x: 0, y: 0, z: 0 }; let showTool = true, turn = true, playing = false;
+let turnNo = 0, fbo = null;
+function draw(fast) {
+  if (!S || !gl || lost) return; const id = ++turnNo;
+  const base = window.devicePixelRatio||1, area = Math.max(1, cv.clientWidth*cv.clientHeight), dpr = fast ? Math.min(base, 1.5)*0.7 : Math.min(base*2, Math.sqrt(5e6/area)), W = Math.max(2, Math.round(cv.clientWidth*dpr)), H = Math.max(2, Math.round(cv.clientHeight*dpr));
+  if (fast) { if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } gl.bindFramebuffer(gl.FRAMEBUFFER, null); }
+  else { if (!fbo) fbo = { f: gl.createFramebuffer(), r: gl.createRenderbuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.f); if (fbo.w !== W || fbo.h !== H) { gl.bindRenderbuffer(gl.RENDERBUFFER, fbo.r); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, fbo.r); fbo.w = W; fbo.h = H; } }
+  gl.viewport(0, 0, W, H);
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), R = [cy, sy, 0], F = [-sy*cp, cy*cp, -sp], Up = [-sy*sp, cy*sp, cp];
+  const zoom = Math.min(W/(S.len*1.12), H/(S.swing*5))*Math.exp(cam.zoom); draw.unit = zoom/dpr; draw.R = R; draw.Up = Up;
+  gl.uniform2f(U.res, W, H); gl.uniform3f(U.C, S.len/2+cam.x, cam.y, cam.z); gl.uniform3fv(U.R, R); gl.uniform3fv(U.Up, Up); gl.uniform3fv(U.F, F);
+  gl.uniform1f(U.fine, fast ? 1 : 2.2); gl.uniform1f(U.zoom, zoom); gl.uniform1f(U.len, S.len); gl.uniform1f(U.sw, S.swing); gl.uniform1f(U.size, S.stock.size); gl.uniform1f(U.cell, S.cell); gl.uniform1f(U.vext, S.vext);
+  gl.uniform1f(U.th, pose && turn ? pose.th : 0); gl.uniform1i(U.sq, S.stock.shape === 'square' ? 1 : 0); gl.uniform2f(U.grid, S.NU, S.NV); gl.uniform1i(U.nl, S.flat); gl.uniform1i(U.H, 0); gl.uniform1i(U.PM, 1); gl.uniform1i(U.np, S.round); gl.uniform1f(U.prow, S.rows);
+  if (S.round) gl.uniform4fv(U.pt, new Float32Array([0, 1, 2, 3].flatMap(i => { const l = S.layers[S.flat+Math.min(i, S.round-1)].tool; return [l.radius, l.flat, l.corner, l.taper||0]; }))); gl.uniform1i(U.ghost, S.ghost ? 1 : 0);
+  const rot = new Float32Array(24); S.layers.slice(0, S.flat).forEach((l, i) => { rot[2*i] = Math.cos(l.th); rot[2*i+1] = Math.sin(l.th); }); gl.uniform2fv(U.rot, rot);
+  const t = pose && pose.tool; gl.uniform1i(U.showTool, t && showTool && turn && now < TOTAL ? 1 : 0);
+  if (t) { gl.uniform3f(U.tp, pose.u, pose.v, pose.w); gl.uniform4f(U.tl, t.radius, t.flat, t.corner, t.taper||0); }
+  if (fast) { gl.drawArrays(gl.TRIANGLES, 0, 3); return; }
+  // the sharp picture is drawn in strips, so a slower graphics card never stalls
+  const n = Math.max(1, Math.ceil(W*H/5e5)), strip = i => {
+    if (id !== turnNo || lost) return; gl.bindFramebuffer(gl.FRAMEBUFFER, fbo.f); gl.enable(gl.SCISSOR_TEST); const a = Math.floor(H*i/n); gl.scissor(0, a, W, Math.floor(H*(i+1)/n)-a); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); gl.flush();
+    if (i+1 < n) return requestAnimationFrame(() => strip(i+1));
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null); gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, null); };
+  strip(0);
+}
+let settle; function redraw(moving) { requestAnimationFrame(() => draw(moving)); clearTimeout(settle); if (moving) settle = setTimeout(() => !playing && draw(false), 160); }
+
+// -------------------------------------------------- picture of the model in its stock
+let previewTimer;
+function changed() {
+  store(); kindRows(); $('sl').textContent = get('shape') === 'round' ? 'Diameter' : 'Side'; stopJob(); complain();
+  if (!tris) return; clearTimeout(previewTimer); previewTimer = setTimeout(preview, 60);
+}
+function preview() {
+  if (!tris || worker) return;
+  try {
+    model = place(); info(); const st = readStock(), A = planar() && !(get('Finishon') && meth('Finish')) ? readAngles() : Array.from({ length: 12 }, (_, i) => i*30);
+    S = scene(st, A, Math.max(0.12, Q().view)); S.ghost = true; pose = null;
+    const g = { nu: S.NU, nv: S.NV, cell: S.cell, u0: 0, v0: -S.vext }, sup = CORE.posts(model, ['sup0','sup1'].map(q => Math.max(0, get(q)/2 || 0)));
+    A.forEach((d, i) => { const h = CORE.heightMap(model.p, d*Math.PI/180, g, sup); for (let q = 0; q < h.length; q++) if (h[q] < -FULL) h[q] = -FULL; upload(i, Float32Array.from(h)); });
+    say(''); $('now').textContent = 'Setup'; redraw(); drawProfile();
+  } catch (e) { complain(e); }
+}
+function stopJob() { playing = false; if (worker) { worker.terminate(); worker = null; $('calc').textContent = 'Calculate'; say(''); } result = J = null; $('prof').hidden = !shape; $('save').hidden = $('load').hidden = true; $('play-bar').hidden = true; }
+
+function loadSTL(file) {
+  if (/\.(rotary|json)$/i.test(file.name)) return openProject(file);
+  const id = ++loadId; stopJob(); say('Reading '+file.name+'...'); complain();
+  file.arrayBuffer().then(b => { if (id !== loadId) return; const d = takeSTL(b, file.name.replace(/\.[^.]*$/, ''));
+    put('axis', d.indexOf(Math.max(...d))); put('stlu', unit === 'inch' && Math.max(...d) < 60 ? '25.4' : '1'); put('flip', false); put('roll', 0); put('dv', 0); put('dw', 0); if (get('on') === 'o') put('on', 'c');
+    fit();
+  }).catch(e => { if (id !== loadId) return; say(''); complain(e); });
+}
+function takeSTL(b, name) {
+  const t = CORE.readSTL(b), q = CORE.bounds(t); shape = null; $('prof').hidden = true; rawSTL = b; tris = t; stlName = name; $('fname').textContent = name+' ('+(t.length/9).toLocaleString()+' triangles)'; $('calc').disabled = $('psave').disabled = false;
+  return [q[3]-q[0], q[4]-q[1], q[5]-q[2]];
+}
+function fitModel() {                       // biggest scale that fits the stock
+  if (!tris) return; try { const m = place(), st = readStock(), rad = (st.size/2-1)/m.radius, room = st.length-get('offset')-Math.max(get('Roughon') ? get('Roughdia') : 0, 6)-5, q = Math.min(rad, room/(m.u1-m.u0)); if (!(q > 0)) throw ['The stock is too short for a model that starts there.', 'slen'];
+    if (shape) { mark(); shape.length *= q; shape.pts.forEach(p => p.r *= q); shapeChanged(true); } else { put('scale', +(get('scale')*q).toFixed(3)); changed(); } } catch (e) { complain(e); }
+}
+function fit() {
+  if (!tris) return;
+  try { model = place(); const m = model, Rr = Math.max(get('Roughon') ? get('Roughdia') : 0, get('Finishon') ? get('Finishdia')*1.5 : 0) || 6, up = (x, s) => Math.ceil(x/s-1e-6)*s, step = unit === 'inch' ? IN/4 : 5;
+    const need = 2*m.radius+2; put('ssize', get('shape') === 'round' ? up(need, step) : up(need, step));
+    put('offset', up(Rr+5, step)); put('slen', up(get('offset')+m.u1-m.u0+Rr+5, step));
+    const thin = Math.min(m.dv, m.dw); for (const q of ['sup0','sup1']) put(q, Math.max(5, Math.min(25, +(thin*0.4).toFixed(1)))); changed(); } catch (e) { complain(e); }
+}
+
+// ------------------------------------------------------------------ calculate
+function start() {
+  if (worker) { stopJob(); preview(); return; }
+  clearTimeout(previewTimer); let job, opt;
+  try {
+    complain(); if (!$('Roughon').checked && !$('Finishon').checked) throw Error('Tick roughing, finishing or both.');
+    model = place(); info(); const stock = readStock(), rough = get('Roughon') ? readTool('Rough') : null, finish = get('Finishon') ? readTool('Finish') : null;
+    for (const [f, lo] of [['past', -1e9], ['sup0', 0], ['sup1', 0], ['leave', 0], ['gap', 1], ['amax', 100]]) if (!(get(f) >= lo)) throw ['This value is missing or too small.', f];
+    for (const q of ['sup0','sup1']) if (get(q) >= stock.size) throw ['The support posts must be thinner than the stock.', q];
+    if (get('past') >= stock.size/2) throw ['That would cut through the whole stock.', 'past'];
+    if (model.u1-model.u0 > 3000 || model.radius > 480) throw ['The model is '+len(model.u1-model.u0)+' long. Check its units and scale.', 'stlu'];
+    const clean = get('Cleanon') ? readTool('Clean') : null; if (clean && !finish) throw ['Clean-up follows a finishing pass. Tick the finishing tool too.', 'Finishon'];
+    const used = [['Rough', rough], ['Finish', finish], ['Clean', clean]].filter(q => q[1]), alike = (a, b) => a.radius === b.radius && a.corner === b.corner && a.taper === b.taper;
+    for (let i = 1; i < used.length; i++) for (let j = 0; j < i; j++) { const a = used[j][1].tool, b = used[i][1].tool; if (a.number === b.number && !alike(a, b) && (+get('split') === 1 || get('post') === 'tc')) throw ['Two different tools have number '+a.number+', so M6 can\u2019t tell them apart. Change one number.', used[i][0]+'number']; }
+    let part = null; if (get('Parton')) { if (!rough) throw ['Thinning the posts uses the roughing tool. Tick it too.', 'Roughon']; if (!(get('partd') > 0)) throw ['Enter how thin to make the posts.', 'partd']; part = { tool: rough.tool, stepdown: Math.min(rough.stepdown, 1.5), radius: get('partd')/2 }; }
+    for (const q of ['hold','chd','tld']) if (!(get(q) >= 0)) throw ['Fill in this size.', q]; if (!isFinite(get('chg'))) throw ['Fill in this distance.', 'chg'];
+    job = { model, stock, angles: planar() ? readAngles() : [0], past: get('past'), support: [get('sup0')/2, get('sup1')/2], rough, finish, clean, part, machine: { holder: get('hold'), chuck: get('chd'), gap: get('chg'), tail: get('tld') }, cell: Q().cut, tol: Q().tol, clearance: 2 };
+    const cells = () => { const g = CORE.plan(job).g; return g.nu*g.nv; };
+    for (let i = 0; i < 12 && cells() > 1.6e7; i++) job.cell *= 1.25;                       // as fine as this size allows
+    if (cells() > 4e7) throw ['This would need too much memory. Use a larger finishing stepover.', finish ? 'Finishstepover' : 'Roughstepover'];
+    job.cells = cells();
+    opt = { split: +get('split'), amax: get('amax'), along: get('along'), letter: get('letter'), reverse: get('reverse'), coolant: get('post') === 'tc', changer: get('post') === 'tc', safeGap: get('gap'), zero: get('zz') === 's' ? -stock.size/2 : 0,
+      comment: ['Rotary Carving 3.1.0 - '+stlName, 'Stock '+stock.shape+' '+stock.size.toFixed(2)+' mm, zero on the axis at the start of the stock', 'Z0 is '+(get('zz') === 's' ? 'the stock surface at angle 0' : 'the rotation centre')] };
+  } catch (e) { complain(e); return; }
+  store(); playing = false; $('play-bar').hidden = true; $('save').hidden = $('load').hidden = true; $('calc').textContent = 'Stop'; $('prof').hidden = true; say('Calculating...');
+  const me = worker = { alive: true, terminate() { this.alive = false; pool.stop(); } }, pool = crew(job.cells*12);
+  const tasks = [], share = { rough: [], finish: [], clean: [] }, N = CORE.polarPlan(job).N, J = { $job: 1 };
+  if (rough_(job) || finish_(job)) for (const a of job.angles) tasks.push({ call: 'calculate', args: [{ $job: 1, angles: [a] }] });
+  const sides = tasks.length;
+  for (const q of ['rough', 'finish', 'clean']) if (job[q] && job[q].method) { const n = Math.max(2, Math.min(12, pool.size*2)); for (let i = 0; i < n; i++) { share[q].push(tasks.length); tasks.push({ call: 'polarShare', args: [J, q, Math.floor(N*i/n), Math.floor(N*(i+1)/n)] }); } }
+  const pct = t => f => say(t+' '+Math.round(100*f)+'%'); pool.share(job);
+  (async () => {
+    const list = await pool.run(tasks, pct('Calculating...')); if (!me.alive) return; const sh = {}; for (const q in share) if (share[q].length) sh[q] = share[q].map(i => list[i]);
+    let clean = []; const flat = list.slice(0, sides); list.length = 0;
+    if (job.clean && !job.clean.method) { let before = {}; if (job.finish.method) { [before.mesh] = await pool.run([{ call: 'leftMesh', args: [J, sh.finish] }], pct('Looking for what is left...')); if (!me.alive) return; }
+      clean = await pool.run(job.angles.map(a => ({ call: 'cleanSide', args: [J, a, before] })), pct('Working out the clean-up...')); if (!me.alive) return; }
+    say('Making the toolpaths...'); const [r] = await pool.run([{ call: 'assemble', args: [J, opt, flat, sh, clean], give: true }], pct('Making the toolpaths...')); if (!me.alive) return; pool.stop();
+    await done(r, job, opt, me);
+  })()
+    .catch(e => { if (!me.alive) return; pool.stop(); worker = null; $('calc').textContent = 'Calculate'; say(''); complain(Error('The calculation stopped: '+(e.message || 'out of memory')+'. Choose Standard resolution or a larger stepover, or use a computer with more memory.')); });
+}
+const rough_ = j => j.rough && !j.rough.method, finish_ = j => j.finish && !j.finish.method;
+// a few background workers sharing a list of tasks
+function crew(bytes) {
+  // 'job' is sent to each worker once and kept there; results are handed over, not copied
+  const src = $('core').textContent+`
+let job = null; const fill = a => a && a.$job ? { ...job, ...a } : a;
+const bufs = (v, out, d) => { if (!v || typeof v !== 'object' || d > 6) return out; if (ArrayBuffer.isView(v)) { if (v.byteLength > 4096 && !out.includes(v.buffer)) out.push(v.buffer); } else if (out.length < 4000 && !Array.isArray(v) || v.length < 200) for (const k in v) bufs(v[k], out, d+1); return out; };
+onmessage = e => { if (e.data.job) { job = e.data.job; return; } const { id, call, args } = e.data; let t = 0; const step = f => { const n = Date.now(); if (n-t > 150) { t = n; postMessage({ id, f }); } };
+  try { const r = CORE[call](...args.map(fill), step); postMessage({ id, r }, bufs(r, [], 0)); } catch (x) { postMessage({ id, e: x.message }); } };`;
+  const weak = (navigator.hardwareConcurrency||4) <= 4, n = Math.max(1, Math.min((navigator.hardwareConcurrency||4)-1, 6, Math.floor((weak ? 5e8 : 1.2e9)/bytes))); let url = null, shared = null; const team = new Set();
+  const stop = () => { team.forEach(w => w.terminate()); team.clear(); };
+  const views = (v, out) => { if (ArrayBuffer.isView(v)) { if (!out.includes(v.buffer)) out.push(v.buffer); } else if (v && typeof v === 'object') for (const k in v) views(v[k], out); return out; };
+  return { stop, size: n, share: j => { shared = j; }, run: (tasks, progress) => new Promise((ok, bad) => {
+    if (!tasks.length) return ok([]); const out = [], part = tasks.map(() => 0); let next = 0, left = tasks.length;
+    const fill = a => a && a.$job ? { ...shared, ...a } : a, inline = () => { try { ok(tasks.map(t => CORE[t.call](...t.args.map(fill)))); } catch (x) { bad(x); } };
+    const give = w => { if (next < tasks.length) { const id = next++, t = tasks[id]; w.postMessage({ id, call: t.call, args: t.args }, t.give ? views(t.args.filter(a => a && !a.$job), []) : []); } else { w.terminate(); team.delete(w); } };
+    try { url = url || URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      for (let i = 0; i < Math.min(n, tasks.length); i++) { const w = new Worker(url); team.add(w); if (shared) w.postMessage({ job: shared });
+        w.onerror = e => { e.preventDefault(); stop(); bad(Error(e.message || 'out of memory')); };
+        w.onmessage = ({ data: d }) => { if (d.e) { stop(); return bad(Error(d.e)); } if ('r' in d) { out[d.id] = d.r; part[d.id] = 1; if (!--left) { w.terminate(); team.delete(w); return ok(out); } give(w); } else part[d.id] = d.f; progress(part.reduce((a, b) => a+b, 0)/tasks.length); };
+        give(w); }
+    } catch (e) { stop(); setTimeout(inline, 30); }
+  }) };
+}
+function warnings(r, job) {
+  const w = [], m = job.model, st = job.stock;
+  if (m.radius > st.size/2+0.01) w.push('The model reaches '+len(m.radius)+' from the centre but the stock only '+len(st.size/2)+'. Whatever sticks out will be missing.');
+  const none = job.support.filter(q => !q).length;
+  if (none === 2) w.push('There are no support posts. The last cuts will separate the part from the stock, and it may be thrown.');
+  else if (none) w.push('There is no support post at the '+(job.support[0] ? 'far end' : 'start end')+'. The part hangs from one post only and can bend, chatter or snap off.');
+  r.contact.forEach((c, i) => { if (c < 0.5) w.push('The support post at the '+(i ? 'far end' : 'start end')+' barely touches the model ('+Math.round(c*100)+'%). It may break loose. Shift the model or use a thicker post.'); });
+  const a = job.angles.map(x => ((x%360)+360)%360).sort((x, y) => x-y); let g = a[0]+360-a[a.length-1]; for (let i = 1; i < a.length; i++) g = Math.max(g, a[i]-a[i-1]);
+  const t = (job.finish||job.rough).tool;
+  const flat = job.finish ? !job.finish.method : !job.rough.method;
+  if (flat && g > 180.01) w.push('There is a gap of '+Math.round(g)+' degrees between sides, so part of the model will not be cut.');
+  else if (flat && g > 179.9 && job.past < t.corner-0.001) w.push('With two sides, set "Cut past centre" to at least '+len(t.corner)+', or a ridge is left along the middle.');
+  if (job.finish && !job.rough) w.push('Finishing only: the tool takes the full depth unless the part is already roughed.');
+  for (const n in r.near.need) w.push('T'+n+' sticks out too little: its holder would hit the stock. It needs at least '+len(r.near.need[n])+' below the holder.');
+  if (r.near.chuck < 1) w.push('A tool or its holder comes '+(r.near.chuck < 0 ? 'into the chuck' : 'very close to the chuck')+' (at '+len(r.near.chuck)+'). Increase "Model starts at", or use a longer tool.');
+  if (r.near.tail < 1) w.push('A tool or its holder comes '+(r.near.tail < 0 ? 'into the tailstock' : 'very close to the tailstock')+' (at '+len(r.near.tail)+'). Use longer stock.');
+  if (job.clean && !r.files.some(f => f.text.includes('(Clean '))) w.push('Nothing was left for the clean-up tool, so it is not used.');
+  if (r.edges[0] < 0) w.push('The tool cuts '+len(-r.edges[0])+' past the start of the stock and could hit the chuck. Increase "Model starts at".');
+  if (r.edges[1] > st.length) w.push('The tool reaches '+len(r.edges[1])+' but the stock ends at '+len(st.length)+'. It could hit the tailstock.');
+  if (r.stats.turns > 1.01) w.push('The rotary makes up to '+Math.ceil(r.stats.turns)+' turns in one go. If soft limits are on ($20), the A travel ($133) must allow '+Math.ceil(r.stats.turns)*360+' degrees or be switched off for A.');
+  if (r.stats.turns > 1500) w.push('That many turns loses accuracy in the controller. Use "Continuous, along part", or a larger stepover.');
+  if (r.stats.minutes > 720) w.push('This would take more than 12 hours. A larger roughing tool, or a larger stepover, saves the most time.');
+  return w;
+}
+async function done(r, job, opt, me) {
+  say('Carving the stock...');
+  const w = warnings(r, job); await loadJob(r, job.stock, opt, me); if (!me.alive) return;
+  result = r; worker = null; $('calc').textContent = 'Calculate';
+  if (hits) w.unshift(hits+' rapid moves go through material. Do not run this program.');
+  const other = opt.along === 'X' ? 'Y' : 'X', s = r.stats, L = other.toLowerCase();
+  $('sum').innerHTML = [['Cutting time', hm(s.minutes)+' (estimate)'], ['Tool edge along '+opt.along, len(r.edges[0])+' to '+len(r.edges[1])], [other+' travel', s[L+'max']-s[L+'min'] < 0.01 ? 'None, the part turns instead' : len(s[L+'min'])+' to '+len(s[L+'max'])], ['Lowest / highest Z', len(s.zmin)+' / '+len(s.zmax)], ['Tool must reach', len(r.top-r.wmin)+' below its holder'],
+    ['Check rotation first', 'Jog '+opt.letter+' to +90: the top must turn toward '+other+(opt.reverse ? '+' : '-')]].map(([a, b]) => `<div>${a}<b>${b}</b></div>`).join('');
+  $('warn').replaceChildren(...w.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('ok').textContent = hits ? '' : 'No rapid moves touch the stock. '+(Object.values(job).some(q => q && q.tool && !q.tool.stickout) ? 'Fill in each tool\u2019s stickout to check its holder too. ' : 'Holder, chuck and tailstock checked with simple shapes. ')+'Clamps and the machine itself are not checked.';
+  $('play-bar').hidden = false; $('save').hidden = !!hits; $('load').hidden = !!hits || !(ASPIRE && ASPIRE.app === 'ncsender' && r.files.length === 1); say(''); goTo(TOTAL); window.READY = true;
+}
+async function loadSender() {
+  const b = $('load'); b.disabled = true;
+  try { const q = await fetch(ASPIRE.base+'/api/gcode-files/load-temp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: (stlName+'_rotary').replace(/[^\w.\- ]/g, '_')+'.nc', content: result.files[0].text }) });
+    if (!q.ok) throw Error('ncSender answered '+q.status); $('ok').textContent = 'Loaded into ncSender.'; parent.postMessage({ type: 'rotary-carving-hide' }, '*'); }
+  catch (e) { complain(Error('ncSender did not take the program ('+e.message+'). Use Save G-code and open the file in ncSender.')); } b.disabled = false;
+}
+async function saveFile(name, blob, what, ext) {
+  if (window.showSaveFilePicker) try { const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: what, accept: { 'text/plain': ext } }] }), o = await h.createWritable(); await o.write(blob); await o.close(); return h.name; } catch (e) { if (e.name === 'AbortError') throw e; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return null;
+}
+async function save() {
+  try { let n = null; for (const f of result.files) { n = await saveFile((stlName+'_rotary'+f.key).replace(/[^\w.\- ]/g, '_')+'.gcode', new Blob([f.text], { type: 'text/plain' }), 'G-code', ['.gcode','.nc','.tap']); if (!n) await new Promise(q => setTimeout(q, 300)); }
+    $('ok').textContent = n ? 'Saved '+(result.files.length > 1 ? result.files.length+' files' : n)+'.' : 'Saved to your Downloads folder.'; } catch (e) { if (e.name !== 'AbortError') complain(e); }
+}
+
+// ------------------------------------- simulation, from the G-code text as it will be saved
+let ops = [], TOTAL = 0, hits = 0, now = 0, cur = -1, pos = 0, part = 0, live = null;
+function parse(files, o, layers, polar) {
+  let t = 0; ops = []; const sg = (o.reverse ? -1 : 1)*(o.along === 'Y' ? -1 : 1);
+  for (const f of files) {
+    let g = 0, x = null, y = null, z = null, a = 0, base = 0, inv = false, feed = 1000, tool = null, op = null, name = '';
+    for (const raw of f.text.split(/\r?\n/)) {
+      let m = raw.match(/^\(Tool (\d+)/); if (m) { tool = f.tools.find(c => c.number === +m[1]); op = null; continue; }
+      m = raw.match(/^\(((?:Rough|Finish|Clean|Part) (?:side|cont).*)\)/); if (m) { name = m[1]; op = null; continue; }
+      if (/^M5\b/.test(raw)) { name = ''; op = null; } if (/^G10 L20/.test(raw)) { base += a; a = 0; continue; }
+      const s = raw.replace(/\(.*?\)|;.*/g, ''); let X = x, Y = y, Z = z, A = a, go = false;
+      for (const w of s.matchAll(/([A-Z])(-?[\d.]+)/g)) { const v = +w[2]; switch (w[1]) {
+        case 'G': if (v === 0 || v === 1) g = v; else if (v === 93) inv = true; else if (v === 94) inv = false; break;
+        case 'X': X = v; go = true; break; case 'Y': Y = v; go = true; break; case 'Z': Z = v; go = true; break; case 'F': feed = v; break; case o.letter: A = v; go = true; } }
+      const turning = name.includes('cont'); if (!turning && A !== a) { op = null; }
+      if (go && X !== null && Y !== null && Z !== null && x !== null && y !== null && z !== null && tool && name) {
+        const c = o.along === 'Y' ? [y, -x, z, Y, -X, Z] : [x, y, z, X, Y, Z]; c[2] -= o.zero; c[5] -= o.zero; const d = Math.hypot(c[3]-c[0], c[4]-c[1], c[5]-c[2]), b0 = (a+base)*sg, b1 = (A+base)*sg;
+        if (d > 0 || (turning && A !== a)) {
+          if (!op) { let L; if (turning) { const st = name.split(' ')[0]; L = polar.findIndex(q => q.stage === st); if (L < 0) L = polar.push({ stage: st, tool })-1; L = -1-L; }
+            else { const key = ((b1%360)+360)%360; L = layers.findIndex(l => Math.abs(l-key) < 2e-3 || Math.abs(Math.abs(l-key)-360) < 2e-3); if (L < 0) L = layers.push(key)-1; }
+            op = { name, tool, layer: L, t0: t, mv: [] }; ops.push(op); }
+          const dt = g === 1 && inv ? 1/feed : Math.max(d/(g === 0 ? 5000 : feed), Math.abs(A-a)/(o.amax||4000)); op.mv.push(g === 0 ? 0 : 1, ...c, t, dt, b0, b1); t += dt;
+        }
+      }
+      x = X; y = Y; z = Z; a = A;
+    }
+  }
+  for (const p of ops) { if (p.layer < 0) p.layer = layers.length-1-p.layer; p.mv = new Float64Array(p.mv); p.t1 = p.mv[p.mv.length-4]+p.mv[p.mv.length-3]; } TOTAL = t;
+}
+const blank = i => new Float32Array(S.NU*(S.layers[i].polar ? S.rows : S.NV)).fill(FULL);
+let carver = null;
+async function loadJob(r, stock, opt, me) {
+  const degs = [], polar = []; parse(r.files, opt, degs, polar); S = scene(stock, degs, Q().view, polar); hits = 0; cur = -1; carver = null; pose = { u: 0, v: 0, w: 0, th: 0, tool: null, op: null };
+  const G = { NU: S.NU, NV: S.NV, cell: S.cell, vext: S.vext }, size = 4*S.NU*Math.max(S.flat ? S.NV : 0, S.round ? S.rows : 0), moves = ops.reduce((n, o) => n+o.mv.length/11, 0);
+  const every = Math.ceil(moves/Math.max(ops.length, Math.min(60, 2.2e8/size))), sides = S.layers.map((l, i) => ops.filter(o => o.layer === i));
+  const pool = crew(size*14), kill = me.terminate; me.terminate = () => { kill.call(me); pool.stop(); };
+  const tasks = [], turning = S.layers.map((l, i) => i).filter(i => S.layers[i].polar), later = [];
+  const rim = Float32Array.from({ length: S.rows }, (_, k) => { const b = 2*Math.PI*k/S.rows, h = stock.size/2; return stock.shape === 'round' ? h : h/Math.max(Math.abs(Math.cos(b)), Math.abs(Math.sin(b))); });
+  S.layers.forEach((l, i) => { if (l.polar) { l.G = { NU: S.NU, cell: S.cell, rows: S.rows, win: r.win[l.stage] }; return; }
+    const f = CORE.stockTop(stock, l.th), top = Float32Array.from({ length: S.NV }, (_, j) => Math.max(-FULL, f(j*S.cell-S.vext))), late = turning.length && sides[i].some(o => o.name.startsWith('Clean'));
+    (late ? later : tasks).push({ i, call: 'carveSide', args: [G, top, sides[i].map(o => ({ tool: o.tool, mv: o.mv, late: !!late && o.name.startsWith('Clean') })), every, S.swing, late ? { th: l.th } : null] }); });
+  if (turning.length) tasks.push({ call: 'carveRound', args: [{ NU: S.NU, cell: S.cell, rows: S.rows }, rim, turning.map(i => ({ tool: S.layers[i].tool, win: S.layers[i].G.win, ops: sides[i].map(o => ({ tool: o.tool, mv: o.mv })) })), every, S.swing] });
+  const keep = (i, list) => sides[i].forEach((o, q) => { o.snaps = list[q]; o.end = o.snaps[o.snaps.length-1][1]; }), show = f => say('Carving the stock... '+Math.round(100*f)+'%');
+  const take = (list, got) => got.forEach((g, n) => { hits += g.hits; if (g.sets) g.sets.forEach((q, k) => keep(turning[k], q)); else keep(list[n].i, g.snaps); });
+  take(tasks, await pool.run(tasks, show)); if (!me.alive) return;
+  if (later.length) { const H = blank(turning[0]); for (const i of turning) if (S.layers[i].stage !== 'Part') { const e = sides[i][sides[i].length-1].end; for (let q = 0; q < H.length; q++) if (e[q] < H[q]) H[q] = e[q]; }
+    for (const t of later) Object.assign(t.args[5], { rows: S.rows, H, stock: rim }); take(later, await pool.run(later, show)); if (!me.alive) return; }
+  pool.stop();
+  $('ops').replaceChildren(...ops.map(o => { const b = document.createElement('button'); b.textContent = o.name.replace(' deg', '\u00b0'); b.onclick = () => { playing = false; goTo(o.t0+(o.t1-o.t0)*1e-6); }; return b; }));
+}
+const before = (L, i) => { for (let q = i-1; q >= 0; q--) if (ops[q].layer === L) return ops[q].end; return null; };
+function seek(t) {
+  t = Math.max(0, Math.min(TOTAL, t)); let i = ops.findIndex(o => t < o.t1); if (i < 0) i = ops.length-1;
+  const o = ops[i], m = o.mv, fresh = i !== cur; let snap = null;
+  // nearest stored state before this moment
+  for (const q of o.snaps) { const at = q[0] >= m.length ? o.t1 : m[q[0]+7]; if (at <= t+1e-9) snap = q; }
+  if (fresh || t < now || (snap && snap[0] > pos)) {
+    const L = o.layer, b = snap ? snap[1] : before(L, i); cur = i; pos = snap ? snap[0] : 0; part = 0; live = b ? b.slice() : blank(L); carver = S.layers[L].polar ? new CORE.PolarCarver(S.layers[L].G, live, S.layers[L].G.win) : new CORE.Carver(S, live);
+    if (fresh) S.layers.forEach((l, q) => { if (q !== L) upload(q, before(q, i) || blank(q)); });
+  }
+  while (pos < m.length) { const f = Math.min(1, m[pos+8] > 0 ? (t-m[pos+7])/m[pos+8] : 1); if (f <= part && f < 1) break; if (m[pos] === 1) carver.cut(o.tool, m, pos, part, f); part = f; if (f < 1) break; pos += 11; part = 0; }
+  upload(o.layer, live); const q = Math.min(pos, m.length-11), f = pos >= m.length ? 1 : part;
+  pose = { u: m[q+1]+(m[q+4]-m[q+1])*f, v: m[q+2]+(m[q+5]-m[q+2])*f, w: m[q+3]+(m[q+6]-m[q+3])*f, th: S.layers[o.layer].polar ? (m[q+9]+(m[q+10]-m[q+9])*f)*Math.PI/180 : S.layers[o.layer].th, tool: o.tool, op: o }; now = t;
+}
+const hm = m => Math.floor(m/60)+' h '+String(Math.floor(m%60)).padStart(2, '0')+' min';
+function labels() {
+  $('time').value = 1000*now/TOTAL; $('clock').textContent = hm(now)+' of '+hm(TOTAL); $('play').textContent = playing ? 'Pause' : 'Play';
+  $('now').textContent = now >= TOTAL ? 'Finished part' : pose.op.name+', T'+pose.tool.number; [...$('ops').children].forEach((b, i) => b.classList.toggle('on', now < TOTAL && ops[i] === pose.op));
+}
+function goTo(t, moving) { seek(t); labels(); redraw(moving); }
+let last = 0;
+function tick(ts) { if (!playing) return; const dt = Math.min(0.1, Math.max(0, ts-last)/1000); last = ts; seek(now+dt*TOTAL/+$('speed').value); if (now >= TOTAL) playing = false; labels(); draw(playing); if (playing) requestAnimationFrame(tick); }
+
+/*SHAPES*/
+// ------------------------------------------------------------------- controls
+$('play').onclick = () => { playing = !playing; if (playing) { if (now >= TOTAL) seek(0); last = performance.now(); requestAnimationFrame(tick); } else draw(false); labels(); };
+$('time').oninput = e => { playing = false; goTo(TOTAL*e.target.value/1000, true); };
+$('toolb').onclick = e => { showTool = !showTool; e.target.classList.toggle('on', showTool); redraw(); };
+$('turn').onclick = e => { turn = !turn; e.target.classList.toggle('on', turn); redraw(); };
+$('pick').onclick = () => $('file').click(); $('file').onchange = e => { if (e.target.files[0]) loadSTL(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); }); addEventListener('dragleave', () => $('drop').classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); if (e.dataTransfer.files[0]) loadSTL(e.dataTransfer.files[0]); });
+$('units').onchange = e => { setUnit(e.target.value); store(); drawProfile(); }; $('fit').onclick = fit; $('fitm').onclick = fitModel; $('calc').onclick = start; $('save').onclick = save; $('load').onclick = loadSender;
+$('preset').onchange = e => { const n = +e.target.value; if (n) $('angles').value = Array.from({ length: n }, (_, i) => +(i*360/n).toFixed(3)).join(', '); };
+$('angles').oninput = () => { $('preset').value = '0'; };
+$('form').addEventListener('change', e => { if (!['units','file','shl','shd'].includes(e.target.id)) changed(); });
+let drag = null; cv.oncontextmenu = e => e.preventDefault();
+cv.onpointerdown = e => { drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey }; cv.setPointerCapture(e.pointerId); }; cv.onpointerup = () => { drag = null; redraw(); };
+cv.onpointermove = e => { if (!drag || !S) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) ['x','y','z'].forEach((a, i) => cam[a] -= (draw.R[i]*dx-draw.Up[i]*dy)/draw.unit); else { cam.yaw -= dx*0.008; cam.pitch = Math.max(-1.55, Math.min(1.55, cam.pitch+dy*0.008)); } redraw(true); };
+cv.ondblclick = () => { Object.assign(cam, { yaw: -0.5, pitch: 0.5, zoom: 0, x: 0, y: 0, z: 0 }); redraw(); };
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(-1.5, Math.min(4, cam.zoom-e.deltaY*0.0012)); redraw(true); }, { passive: false });
+addEventListener('resize', () => { redraw(); drawProfile(); });
+const noView = 'This computer can\u2019t show the 3D view, but it can still make and check the G-code.';
+if (gl) try { setupGL(); } catch (e) { lost = true; $('hint').textContent = noView; } else { lost = true; $('hint').textContent = noView; }
+cv.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; playing = false; $('hint').textContent = 'The graphics card dropped the 3D view. Your job is safe and can still be saved.'; });
+cv.addEventListener('webglcontextrestored', () => { try { fbo = tex = texP = null; U = {}; setupGL(); lost = false; $('hint').textContent = 'Drag to turn, right-drag to move, wheel to zoom'; if (result) { const t = now; const st = S.stock, degs = S.layers.filter(l => !l.polar).map(l => l.deg), pl = S.layers.filter(l => l.polar), old = S; S = scene(st, degs, S.cell, pl); S.layers = old.layers; cur = -1; goTo(t); } else preview(); } catch (e) { lost = true; } });
+$('sl').textContent = get('shape') === 'round' ? 'Diameter' : 'Side';
+</script></body></html>

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3+1 simulation</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#e9ebee;color:#20262d;font:14px/1.4 "Segoe UI",Arial,sans-serif}
+body{display:flex;flex-direction:column}header{padding:10px 16px;display:flex;gap:24px;align-items:baseline;flex-wrap:wrap}
+h1{font-size:17px;margin:0}#now{font-weight:600}#view{flex:1;min-height:0;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;text-align:center;padding:30px}
+#hint{position:absolute;left:16px;bottom:8px;color:#59636e;font-size:12px;pointer-events:none}
+footer{padding:10px 16px 14px;background:#fff;border-top:1px solid #cfd4da}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}#time{flex:1;min-width:200px}
+button{font:inherit;padding:6px 14px;border:1px solid #9aa4af;border-radius:5px;background:#f6f7f8;cursor:pointer}
+button:hover{background:#e7eaed}button.on{background:#23405e;border-color:#23405e;color:#fff}#play{min-width:84px;font-weight:600}
+#ops{margin-top:8px;gap:6px}#ops button{padding:3px 9px;font-size:12px}#msg{margin-top:8px;font-size:13px}.bad{color:#a11616;font-weight:600}
+#clock{font-variant-numeric:tabular-nums;min-width:120px;text-align:right}
+</style></head><body>
+<header><h1 id="title"></h1><span id="now"></span></header>
+<div id="view"><canvas id="c"></canvas><div id="busy">Carving the stock...</div><div id="hint">Drag to turn, right-drag to move, wheel to zoom</div></div>
+<footer><div class="row"><button id="play">Play</button><input id="time" type="range" min="0" max="1000" step="0.1" value="1000" aria-label="Position in the job"><span id="clock"></span>
+<label>Speed <select id="speed"><option value="180">Slow</option><option value="60" selected>Normal</option><option value="20">Fast</option></select></label>
+<button id="tool" class="on">Tool</button><button id="turn" class="on">Turn part</button><button id="reset">Reset view</button></div>
+<div class="row" id="ops"></div><div id="msg"></div></footer>
+<script>
+const JOB = /*JOB*/null;
+const $ = id => document.getElementById(id), fail = t => { $('busy').style.display='flex'; $('busy').textContent = t; };
+$('title').textContent = JOB.name;
+
+// ------------------------------------------------ read the G-code exactly as saved
+const ops = [], layers = [];           // layers: one height map per index angle
+let RAPID = 5000;
+function parse() {
+  let t = 0;
+  for (const f of JOB.files) {
+    let k = 1, g = 0, x = null, y = null, z = null, a = 0, feed = 1000, tool = null, op = null, name = '';
+    for (const raw of f.text.split(/\r?\n/)) {
+      let m = raw.match(/^\(Tool (\d+)/);
+      if (m) { tool = f.tools.find(q => q.number === +m[1]); op = null; continue; }
+      m = raw.match(/^\(((?:Rough|Finish) side .*)\)/);
+      if (m) { name = m[1]; op = null; continue; }
+      if (/^M5\b/.test(raw)) { name = ''; op = null; }        // end of a tool: what follows is not cutting
+      const s = raw.replace(/\(.*?\)/g, '');
+      let X = x, Y = y, Z = z, go = false;
+      for (const w of s.matchAll(/([A-Z])(-?[\d.]+)/g)) {
+        const v = +w[2];
+        switch (w[1]) {
+          case 'G': if (v === 20) k = 25.4; else if (v === 21) k = 1; else if (v === 0 || v === 1) g = v; break;
+          case 'X': X = v * k; go = true; break; case 'Y': Y = v * k; go = true; break;
+          case 'Z': Z = v * k; go = true; break; case 'F': feed = v * k; break;
+          case JOB.letter: a = v; op = null; break;
+        }
+      }
+      if (go && X !== null && Y !== null && Z !== null && x !== null && y !== null && z !== null && tool && name) {
+        // machine axes -> along, across, up
+        let q = JOB.along === 'Y' ? [y, -x, z, Y, -X, Z] : [x, y, z, X, Y, Z];
+        q[2] -= JOB.zero; q[5] -= JOB.zero;
+        const d = Math.hypot(q[3]-q[0], q[4]-q[1], q[5]-q[2]);
+        if (d > 0) {
+          if (!op) {
+            let ang = JOB.reverse ? -a : a; if (JOB.along === 'Y') ang = -ang;
+            const key = ((ang % 360) + 360) % 360;
+            let L = layers.findIndex(l => Math.abs(l.deg - key) < 1e-3);
+            if (L < 0) L = layers.push({ deg: key, th: key * Math.PI / 180 }) - 1;
+            op = { name, tool, layer: L, a, t0: t, mv: [] }; ops.push(op);
+          }
+          const dt = d / (g === 0 ? RAPID : feed);
+          op.mv.push(g, ...q, t, dt); t += dt;
+        }
+      }
+      x = X; y = Y; z = Z;
+    }
+  }
+  for (const o of ops) { o.mv = new Float64Array(o.mv); o.t1 = o.mv[o.mv.length-2] + o.mv[o.mv.length-1]; }
+  return t;
+}
+const TOTAL = parse();
+
+// ------------------------------------------------ height maps and carving
+const st = JOB.stock, len = st.length, swing = st.shape === 'round' ? st.size/2 : st.size/Math.SQRT2;
+const vext = swing + 1, cell = Math.max(0.25, len/2000, 2*vext/1000);
+const NU = Math.ceil(len/cell)+1, NV = Math.ceil(2*vext/cell)+1;
+const FULL = 1000, blank = () => new Float32Array(NU*NV).fill(FULL);
+function stockTop(th, v) {
+  if (st.shape === 'round') return Math.abs(v) < st.size/2 ? Math.sqrt(st.size*st.size/4 - v*v) : -FULL;
+  const h = st.size/2, c = Math.cos(th), s = Math.sin(th); let hi = FULL, lo = -FULL;
+  for (const [k, b] of [[s, v*c], [c, -v*s]]) {
+    if (Math.abs(k) < 1e-9) { if (Math.abs(b) > h) return -FULL; continue; }
+    const p = (h-b)/k, q = (-h-b)/k; hi = Math.min(hi, Math.max(p,q)); lo = Math.max(lo, Math.min(p,q));
+  }
+  return hi >= lo ? hi : -FULL;
+}
+for (const l of layers) l.top = Float32Array.from({ length: NV }, (_, j) => stockTop(l.th, j*cell - vext));
+function profile(t, d) {
+  if (d <= t.flat) return 0;
+  if (t.taper) { const dt = t.corner*Math.cos(t.taper); if (d > dt) return t.corner - t.corner*Math.sin(t.taper) + (d-dt)/Math.tan(t.taper); }
+  const e = Math.min(d - t.flat, t.corner); return t.corner - Math.sqrt(t.corner*t.corner - e*e);
+}
+const stamps = new Map();
+function stamp(t) {
+  let s = stamps.get(t);
+  if (!s) {
+    const n = Math.ceil(t.radius/cell), a = [];
+    for (let j=-n;j<=n;j++) for (let i=-n;i<=n;i++) { const d = Math.hypot(i,j)*cell; if (d <= t.radius) a.push(i, j, profile(t, d)); }
+    stamps.set(t, s = a);
+  }
+  return s;
+}
+// carve one move from fraction f0 to f1
+function carve(H, t, m, o, f0, f1) {
+  const s = stamp(t), n = s.length;
+  const du = m[o+4]-m[o+1], dv = m[o+5]-m[o+2], dw = m[o+6]-m[o+3];
+  const k = Math.max(1, Math.ceil(Math.max(Math.abs(du), Math.abs(dv))*(f1-f0)/cell));
+  for (let q = 0; q <= k; q++) {
+    const f = f0 + (f1-f0)*q/k, ci = Math.round((m[o+1]+du*f)/cell), cj = Math.round((m[o+2]+dv*f+vext)/cell), w = m[o+3]+dw*f;
+    for (let r = 0; r < n; r += 3) {
+      const i = ci+s[r], j = cj+s[r+1];
+      if (i < 0 || j < 0 || i >= NU || j >= NV) continue;
+      const h = w+s[r+2], p = j*NU+i; if (h < H[p]) H[p] = h;
+    }
+  }
+}
+function rapidHit(H, l, t, m, o) {         // does a rapid end inside material?
+  const s = stamp(t), ci = Math.round(m[o+4]/cell), cj = Math.round((m[o+5]+vext)/cell);
+  for (let r = 0; r < s.length; r += 3) {
+    const i = ci+s[r], j = cj+s[r+1];
+    if (i < 0 || j < 0 || i >= NU || j >= NV) continue;
+    if (Math.min(H[j*NU+i], l.top[j]) > m[o+6]+s[r+2]+0.4) return true;
+  }
+  return false;
+}
+let hits = 0;
+async function precompute() {
+  const H = layers.map(blank); let mark = performance.now();
+  for (let i = 0; i < ops.length; i++) {
+    const o = ops[i], m = o.mv, h = H[o.layer];
+    for (let q = 0; q < m.length; q += 9) {
+      if (m[q] === 0) { if (m[q+6] < swing && rapidHit(h, layers[o.layer], o.tool, m, q)) hits++; }
+      else carve(h, o.tool, m, q, 0, 1);
+      if ((q & 255) === 0 && performance.now()-mark > 60) {
+        $('busy').textContent = 'Carving the stock... ' + Math.round(100*(m[q+7])/TOTAL) + '%';
+        await new Promise(r => setTimeout(r)); mark = performance.now();
+      }
+    }
+    o.end = h.slice();
+  }
+}
+
+// ------------------------------------------------ state at a moment in time
+let now = TOTAL, cur = -1, pos = 0, part = 0, live = null;     // current op, move offset, fraction done
+const shown = [], pose = { u:0, v:0, w:swing+20, th:0, tool:null, op:null };
+function layerBefore(L, i) { for (let k = i-1; k >= 0; k--) if (ops[k].layer === L) return ops[k].end; return null; }
+function enter(i) {
+  cur = i; pos = 0; part = 0; const L = ops[i].layer;
+  live = (layerBefore(L, i) || blank()).slice ? (layerBefore(L, i) || blank()).slice() : blank();
+  layers.forEach((l, k) => upload(k, k === L ? live : (layerBefore(k, i) || blank())));
+}
+function seek(t) {
+  t = Math.max(0, Math.min(TOTAL, t));
+  let i = ops.findIndex(o => t < o.t1); if (i < 0) i = ops.length-1;
+  if (i !== cur || t < now) enter(i);
+  const o = ops[i], m = o.mv;
+  while (pos < m.length) {
+    const f = Math.min(1, m[pos+8] > 0 ? (t-m[pos+7])/m[pos+8] : 1);
+    if (f <= part && f < 1) break;
+    if (m[pos] === 1) carve(live, o.tool, m, pos, part, f);
+    part = f; if (f < 1) break;
+    pos += 9; part = 0;
+  }
+  upload(o.layer, live);
+  const q = Math.min(pos, m.length-9), f = pos >= m.length ? 1 : part;
+  pose.u = m[q+1]+(m[q+4]-m[q+1])*f; pose.v = m[q+2]+(m[q+5]-m[q+2])*f; pose.w = m[q+3]+(m[q+6]-m[q+3])*f;
+  pose.th = layers[o.layer].th; pose.tool = o.tool; pose.op = o; now = t;
+}
+
+// ------------------------------------------------ drawing
+const cv = $('c'), gl = cv.getContext('webgl2', { antialias:false, preserveDrawingBuffer:true });
+let prog, U = {}, tex;
+const FS = () => `#version 300 es
+precision highp float; precision highp sampler2DArray;
+uniform sampler2DArray H; uniform vec2 res; uniform vec3 C,R,Up,F; uniform float zoom,len,sw,size,cell,vext,th; uniform int sq,showTool;
+uniform vec2 grid; uniform vec2 rot[${layers.length}]; uniform vec3 tp; uniform vec4 tl; out vec4 o;
+float field(vec3 p, out int who){
+  float c=cos(th),s=sin(th); vec2 q=vec2(p.y*c+p.z*s, -p.y*s+p.z*c);
+  float f=sq==1?max(abs(q.x),abs(q.y))-size*.5:length(q)-size*.5; f=max(f,max(-p.x,p.x-len)); who=-1;
+  for(int k=0;k<${layers.length};k++){ float v=q.x*rot[k].x-q.y*rot[k].y, w=q.x*rot[k].y+q.y*rot[k].x;
+    float h=texture(H,vec3((p.x/cell+.5)/grid.x,((v+vext)/cell+.5)/grid.y,float(k))).r; if(w-h>f){f=w-h;who=k;} }
+  return f; }
+float tool(vec3 p){ float h=p.z-tp.z,d=length(p.xy-tp.xy),r=tl.x,c=tl.z;
+  if(tl.w>0.){ float ht=c-c*sin(tl.w); r=h<ht?sqrt(max(0.,c*c-(c-h)*(c-h))):min(tl.x,c*cos(tl.w)+(h-ht)*tan(tl.w)); }
+  else if(h<c) r=tl.y+sqrt(max(0.,c*c-(c-h)*(c-h)));
+  return max(max(d-r,-h),h-sw*1.6-20.); }
+void main(){
+  vec2 q=(gl_FragCoord.xy-res*.5)/zoom; vec3 ro=C+R*q.x+Up*q.y-F*3000.; int who; vec3 bg=mix(vec3(.86,.88,.90),vec3(.95,.96,.97),gl_FragCoord.y/res.y);
+  vec3 col=bg; float best=1e9; vec3 L=normalize(-F*.55+Up*.75-R*.45);
+  // cylinder around the stock, then slab along the axis
+  float A=dot(F.yz,F.yz),B=dot(ro.yz,F.yz),D=B*B-A*(dot(ro.yz,ro.yz)-sw*sw*1.001); float a=0.,b=6000.; bool ok=true;
+  if(A>1e-6){ if(D<0.)ok=false; else{ a=(-B-sqrt(D))/A; b=(-B+sqrt(D))/A; } } else if(dot(ro.yz,ro.yz)>sw*sw) ok=false;
+  if(abs(F.x)>1e-6){ float t1=-ro.x/F.x,t2=(len-ro.x)/F.x; a=max(a,min(t1,t2)); b=min(b,max(t1,t2)); } else if(ro.x<0.||ro.x>len) ok=false;
+  if(ok&&b>a){ float dt=max(max(cell,sw/70.),(b-a)/420.),t=a-.01,pt=t; bool hit=false;
+    for(int i=0;i<520;i++){ if(t>b+.02)break; float f=field(ro+F*t,who); if(f<0.){hit=true;break;} pt=t; t+=clamp(f*.35,dt,3.*dt); }
+    if(hit){ float x=pt,y=t; for(int i=0;i<9;i++){ float m=.5*(x+y); if(field(ro+F*m,who)<0.)y=m; else x=m; }
+      best=y; vec3 p=ro+F*y; int w2; float e=cell*1.1; int w3; field(p-F*cell*.2,w3);
+      vec3 n=normalize(vec3(field(p+vec3(e,0,0),w2)-field(p-vec3(e,0,0),w2),field(p+vec3(0,e,0),w2)-field(p-vec3(0,e,0),w2),field(p+vec3(0,0,e),w2)-field(p-vec3(0,0,e),w2))+1e-6);
+      float c=cos(th),s=sin(th); vec2 g=vec2(p.y*c+p.z*s,-p.y*s+p.z*c);
+      float ring=.5+.5*sin(length(g*vec2(1.,.8)+vec2(sw*.7,sw*.3))*2.4+.012*p.x);
+      vec3 wood=w3<0?vec3(.50,.40,.30):mix(vec3(.80,.60,.38),vec3(.72,.51,.30),ring*.6);
+      col=wood*(.38+.72*max(0.,dot(n,L)))+.10*pow(max(0.,dot(reflect(F,n),L)),18.); } }
+  if(showTool==1){ float t=3000.-2.*sw-len,e=1e9; t=max(t,0.);
+    // bounding cylinder of the tool (vertical)
+    vec2 oc=ro.xy-tp.xy; float A2=dot(F.xy,F.xy),B2=dot(oc,F.xy),D2=B2*B2-A2*(dot(oc,oc)-tl.x*tl.x); 
+    if(D2>0.&&A2>1e-5){ t=(-B2-sqrt(D2))/A2; float t3=(-B2+sqrt(D2))/A2; for(int i=0;i<90;i++){ if(t>t3)break; float d=tool(ro+F*t); if(d<.03){e=t;break;} t+=max(.03,d*.5);} }
+    if(e<best){ vec3 p=ro+F*e; vec2 g=vec2(.05,0); vec3 n=normalize(vec3(tool(p+g.xyy)-tool(p-g.xyy),tool(p+g.yxy)-tool(p-g.yxy),tool(p+g.yyx)-tool(p-g.yyx))+1e-6);
+      col=vec3(.30,.42,.55)*(.45+.7*max(0.,dot(n,L)))+.35*pow(max(0.,dot(reflect(F,n),L)),24.); } }
+  o=vec4(col,1); }`;
+function setup() {
+  const sh = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(q)); return q; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, '#version 300 es\nvoid main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}'));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS())); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog); gl.bindVertexArray(gl.createVertexArray());
+  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+  for (let i=0;i<n;i++) { const nm = gl.getActiveUniform(prog, i).name; U[nm.replace('[0]','')] = gl.getUniformLocation(prog, nm); }
+  tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16F, NU, NV, layers.length);
+  for (const [a,b] of [['MIN_FILTER','LINEAR'],['MAG_FILTER','LINEAR'],['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE']]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl['TEXTURE_'+a], gl[b]);
+}
+function upload(k, data) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, k, NU, NV, 1, gl.RED, gl.FLOAT, data); }
+
+const cam = {}; let showTool = true, turn = true, playing = false, busy = 0;
+function resetView() { Object.assign(cam, { yaw:-0.5, pitch:0.5, zoom:0, x:len/2, y:0, z:0 }); }
+resetView();
+function draw(fast) {
+  const dpr = Math.min(window.devicePixelRatio||1, 1.5)*(fast ? 0.6 : 1), W = Math.max(2, Math.round(cv.clientWidth*dpr)), Hh = Math.max(2, Math.round(cv.clientHeight*dpr));
+  if (cv.width !== W || cv.height !== Hh) { cv.width = W; cv.height = Hh; }
+  gl.viewport(0, 0, W, Hh);
+  const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const R = [cy, sy, 0], F = [-sy*cp, cy*cp, -sp], Up = [-sy*sp, cy*sp, cp];
+  const fit = Math.min(W/(len*1.12), Hh/(swing*5));
+  const zoom = fit*Math.exp(cam.zoom); draw.unit = zoom/dpr; draw.R = R; draw.Up = Up;
+  gl.uniform2f(U.res, W, Hh); gl.uniform3f(U.C, cam.x, cam.y, cam.z); gl.uniform3fv(U.R, R); gl.uniform3fv(U.Up, Up); gl.uniform3fv(U.F, F);
+  gl.uniform1f(U.zoom, zoom); gl.uniform1f(U.len, len); gl.uniform1f(U.sw, swing); gl.uniform1f(U.size, st.size); gl.uniform1f(U.cell, cell); gl.uniform1f(U.vext, vext);
+  gl.uniform1f(U.th, turn ? pose.th : 0); gl.uniform1i(U.sq, st.shape === 'square' ? 1 : 0); gl.uniform2f(U.grid, NU, NV);
+  gl.uniform2fv(U.rot, layers.flatMap(l => [Math.cos(l.th), Math.sin(l.th)]));
+  const t = pose.tool; gl.uniform1i(U.showTool, showTool && turn && t && now < TOTAL ? 1 : 0);
+  if (t) { gl.uniform3f(U.tp, pose.u, pose.v, pose.w); gl.uniform4f(U.tl, t.radius, t.flat, t.corner, t.taper||0); }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+let settle; function redraw(moving) { requestAnimationFrame(() => draw(moving)); clearTimeout(settle); if (moving) settle = setTimeout(() => !playing && draw(false), 160); }
+
+// ------------------------------------------------ controls
+const hm = m => Math.floor(m/60) + ' h ' + String(Math.floor(m%60)).padStart(2,'0') + ' min';
+function labels() {
+  $('time').value = 1000*now/TOTAL; $('clock').textContent = hm(now) + ' of ' + hm(TOTAL);
+  $('now').textContent = now >= TOTAL ? 'Finished part' : pose.op.name + ', T' + pose.tool.number + ', ' + JOB.letter + ' ' + pose.op.a;
+  $('play').textContent = playing ? 'Pause' : 'Play';
+  [...$('ops').children].forEach((b, i) => b.classList.toggle('on', now < TOTAL && ops[i] === pose.op));
+}
+function goTo(t, moving) { seek(t); labels(); redraw(moving); }
+let last = 0;
+function tick(ts) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (ts-last)/1000); last = ts;
+  seek(now + dt*TOTAL/+$('speed').value); if (now >= TOTAL) playing = false;
+  labels(); draw(playing); if (playing) requestAnimationFrame(tick);
+}
+$('play').onclick = () => { playing = !playing; if (playing) { if (now >= TOTAL) seek(0); last = performance.now(); requestAnimationFrame(tick); } else draw(false); labels(); };
+$('time').oninput = e => { playing = false; goTo(TOTAL*e.target.value/1000, true); };
+$('tool').onclick = e => { showTool = !showTool; e.target.classList.toggle('on', showTool); redraw(); };
+$('turn').onclick = e => { turn = !turn; e.target.classList.toggle('on', turn); redraw(); };
+$('reset').onclick = () => { resetView(); redraw(); };
+let drag = null;
+cv.oncontextmenu = e => e.preventDefault();
+cv.onpointerdown = e => { drag = { x:e.clientX, y:e.clientY, pan:e.button === 2 || e.shiftKey }; cv.setPointerCapture(e.pointerId); };
+cv.onpointerup = () => { drag = null; redraw(); };
+cv.onpointermove = e => {
+  if (!drag) return; const dx = e.clientX-drag.x, dy = e.clientY-drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) { ['x','y','z'].forEach((k, i) => cam[k] -= (draw.R[i]*dx - draw.Up[i]*dy)/draw.unit); }
+  else { cam.yaw -= dx*0.008; cam.pitch = Math.max(-1.55, Math.min(1.55, cam.pitch + dy*0.008)); }
+  redraw(true);
+};
+cv.addEventListener('wheel', e => { e.preventDefault(); cam.zoom = Math.max(-1.5, Math.min(4, cam.zoom - e.deltaY*0.0012)); redraw(true); }, { passive:false });
+window.onresize = () => redraw();
+
+(async () => {
+  if (!ops.length) return fail('There are no cutting moves in this job.');
+  if (!gl) return fail('This browser cannot show 3D graphics. Try opening the file in Chrome or Edge.');
+  try { setup(); } catch (e) { return fail('The 3D view could not start: ' + e.message); }
+  await precompute(); $('busy').style.display = 'none';
+  ops.forEach(o => { const b = document.createElement('button'); b.textContent = o.name; b.onclick = () => { playing = false; goTo(o.t0 + (o.t1-o.t0)*1e-6); }; $('ops').append(b); });
+  $('msg').textContent = hits ? hits + ' rapid moves go through material. Do not run this program.' : 'No rapid moves touch the stock. The chuck, tailstock and tool holder are not included in this check.';
+  $('msg').className = hits ? 'bad' : '';
+  goTo(TOTAL); window.READY = true;
+})();
+</script></body></html>
